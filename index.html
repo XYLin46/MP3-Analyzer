@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>音階研究室 — MP3 調性分析</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header><nav><div class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 17v6m7-13v20m8-26v32m8-24v16m7-11v6" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/></svg>音階研究室</div>
+<button id="info"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2c-1 .7-1.5 1-1.5 2.2M12 16v.1"/></svg>分析說明</button></nav></header>
+<main>
+<section class="lead">
+<div><h1>MP3 調性分析</h1><p>選擇或拖入音檔，找出可能的調性、音階與常見音名。</p></div>
+<div class="import"><button id="load"><svg viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>選擇音檔</button><input type="file" hidden id="file" accept=".mp3,.wav,.m4a,.ogg,audio/*"></div>
+</section>
+<div id="status" role="status"></div>
+<section class="player">
+<div class="row"><span id="tag">示範</span><strong id="name">合成音階練習</strong><button id="demo" hidden>載入示範</button><span id="length"></span></div>
+<div id="wave"><canvas></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="播放位置"></div>
+<div class="row controls"><button id="play" aria-label="播放"><svg viewBox="0 0 24 24"><path id="symbol" d="M7 4v16l13-8z"/></svg></button><div class="time"><span id="now">00:00</span>　/　<span id="total">00:00</span></div><div class="spacer"></div><button id="rate" title="循環播放" aria-pressed="false">循環</button><button id="mute" aria-label="靜音"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button><input id="volume" type="range" min="0" max="1" value=".65" step=".01" aria-label="音量"></div>
+</section>
+<div class="results">
+<section class="panel key"><h2>推測調性</h2><div id="primary">—</div><div id="alt"></div><div id="hint"></div></section>
+<section class="panel piano"><div class="row"><h2>音階鍵盤</h2><small>點琴鍵試聽</small></div><div id="keys"></div><div id="scale"></div></section>
+</div>
+<section class="panel dist"><div class="row"><h2>音名分布</h2><small>相對音高能量</small></div><div id="bars"></div></section>
+<footer><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>音檔只在這台裝置分析，不會上傳。<span>MP3 / WAV</span></footer>
+</main>
+<dialog><h2>怎麼看分析結果？</h2>
+<p>工具會取樣整首音樂，把不同八度的音高合併為 12 個音名，再與 24 種大調及小調的音高分布比較。長音和突出的伴奏會影響結果。</p>
+<p>鍵盤標示第一候選調性的七個音，小調採自然小調。橘色是主音。按琴鍵可試聽單音，與原曲比較。鍵盤以升記號標示黑鍵，音階文字依調性拼寫。</p>
+<p>長條代表各音名的相對能量，並非出現次數。鼓聲、轉調、混音與人聲可能造成誤判。這是全曲估計，無法分離主唱或產生逐音樂譜。</p>
+<p>支援瀏覽器可解碼的 MP3、WAV 等音檔。每檔最多 100 MB、15 分鐘，長檔案較耗記憶體。示範採用本機合成的音階練習。</p><button id="close">知道了</button></dialog>
+<div id="drop" hidden>放開以分析音檔</div>
+</body></html>

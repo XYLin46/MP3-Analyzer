@@ -1,0 +1,200 @@
+const $=id=>document.getElementById(id)
+const ctx=new AudioContext()
+const gain=ctx.createGain()
+gain.connect(ctx.destination)
+let track,source,started=0,offset=0,loop=false,muted=false,peaks=[],job=0,raf
+const names='C C♯ D D♯ E F F♯ G G♯ A A♯ B'.split(' ')
+const major=['C D E F G A B','D♭ E♭ F G♭ A♭ B♭ C','D E F♯ G A B C♯','E♭ F G A♭ B♭ C D','E F♯ G♯ A B C♯ D♯','F G A B♭ C D E','F♯ G♯ A♯ B C♯ D♯ E♯','G A B C D E F♯','A♭ B♭ C D♭ E♭ F G','A B C♯ D E F♯ G♯','B♭ C D E♭ F G A','B C♯ D♯ E F♯ G♯ A♯']
+const profiles=[[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],[6.33,2.68,3.52,5.38,2.6,3.53,2.54,4.75,3.98,2.69,3.34,3.17]]
+function scaleFor(k){
+ const a=major[(k.root+(k.minor?3:0))%12].split(' ')
+ return k.minor?a.slice(5).concat(a.slice(0,5)):a
+}
+function label(k){return scaleFor(k)[0]+(k.minor?' 小調':' 大調')}
+function normalized(a){
+ const mean=a.reduce((x,y)=>x+y,0)/12
+ const norm=Math.sqrt(a.reduce((x,y)=>x+(y-mean)**2,0))||1
+ return a.map(x=>(x-mean)/norm)
+}
+function rank(hist){
+ const v=normalized(hist),r=[]
+ for(let minor=0;minor<2;minor++){
+  const profile=normalized(profiles[minor])
+  for(let root=0;root<12;root++){
+   const score=profile.reduce((s,x,i)=>s+x*v[(i+root)%12],0)
+   r.push({root,minor,score})
+  }
+ }
+ return r.sort((a,b)=>b.score-a.score)
+}
+// Radix-2 FFT，用實部和虛部計算每個頻率區間的強度。
+function spectrum(re,im){
+ const n=re.length
+ for(let i=1,j=0;i<n;i++){
+  let b=n>>1
+  while(j&b){j^=b;b>>=1}
+  j^=b
+  if(i<j){const t=re[i];re[i]=re[j];re[j]=t}
+ }
+ for(let size=2;size<=n;size*=2){
+  const a=Math.cos(2*Math.PI/size),b=-Math.sin(2*Math.PI/size)
+  for(let i=0;i<n;i+=size){
+   let x=1,y=0
+   for(let j=i;j<i+size/2;j++){
+    const k=j+size/2,t=x*re[k]-y*im[k],u=x*im[k]+y*re[k]
+    re[k]=re[j]-t;im[k]=im[j]-u;re[j]+=t;im[j]+=u
+    const z=x*a-y*b;y=x*b+y*a;x=z
+   }
+  }
+ }
+ for(let i=0;i<n/2;i++)re[i]=Math.hypot(re[i],im[i])
+}
+// 將整首歌曲的頻譜峰值合併到十二音名，只保留整體分布。
+async function analyze(buf,id){
+ const n=8192,hist=Array(12).fill(0),re=new Float64Array(n),im=new Float64Array(n)
+ const win=Float64Array.from({length:n},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/n))
+ const channels=Array.from({length:Math.min(2,buf.numberOfChannels)},(_,i)=>buf.getChannelData(i))
+ const frames=Math.min(800,Math.max(1,Math.floor(buf.duration*10)))
+ const hz=buf.sampleRate/n,lo=Math.max(2,Math.floor(60/hz)),hi=Math.min(n/2-2,Math.ceil(1800/hz))
+ for(let f=0;f<frames;f++){
+  if(f%30===0){
+   if(id!==job)return
+   $('status').textContent='分析音高分布中 '+Math.round(100*f/frames)+'%'
+   await new Promise(r=>setTimeout(r,0))
+  }
+  const a=channels[f%channels.length],start=Math.floor((buf.length-n)*(f+.5)/frames)
+  im.fill(0)
+  for(let i=0;i<n;i++)re[i]=(a[start+i]||0)*win[i]
+  spectrum(re,im)
+  let max=0
+  for(let j=lo;j<hi;j++)max=Math.max(max,re[j])
+  if(max<.04)continue
+  for(let j=lo;j<hi;j++){
+   const l=re[j-1],m=re[j],r=re[j+1]
+   if(m<max*.12||m<=l||m<=r)continue
+   const freq=hz*(j+.5*(l-r)/(l-2*m+r))
+   const note=69+12*Math.log2(freq/440),nearest=Math.round(note)
+   hist[nearest%12]+=Math.sqrt(m)*(1-Math.abs(note-nearest))
+  }
+ }
+ const sum=hist.reduce((a,b)=>a+b,0)
+ return hist.map(x=>x/(sum||1))
+}
+function hear(i){
+ ctx.resume()
+ const osc=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime
+ osc.frequency.value=261.625565*2**(i/12)
+ osc.connect(g);g.connect(gain)
+ g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.35,t+.015);g.gain.exponentialRampToValueAtTime(.0001,t+.85)
+ osc.start();osc.stop(t+.86)
+}
+function results(hist){
+ const [k,b]=rank(hist),ok=k.score>.38&&hist.filter(x=>x>.04).length>=3
+ const close=k.score-b.score<.1
+ $('primary').textContent=ok?label(k):'無法判定'
+ $('alt').textContent=ok?'另一種可能　'+label(b):'可辨識的調性特徵不足'
+ $('hint').textContent=!ok?'請試試音高較清楚的片段。':close?'兩個調性接近，建議試聽主音。':'橘色標示主音，綠色標示調內音。'
+ $('scale').textContent=ok?scaleFor(k).join('  '):'可按琴鍵試聽'
+ $('keys').replaceChildren();$('bars').replaceChildren()
+ let whites=0
+ for(let i=0;i<12;i++){
+  const black=names[i].includes('♯')
+  const key=document.createElement('button')
+  const cls=!ok?'':i===k.root?'root':(k.minor?[2,3,5,7,8,10]:[2,4,5,7,9,11]).includes((i-k.root+12)%12)?'in':''
+  key.className=cls
+  if(black){key.classList.add('black');key.style.left=(whites*100/7-4.25)+'%'}else whites++
+  key.textContent=names[i];key.onclick=()=>hear(i);$('keys').append(key)
+  const div=document.createElement('div'),bar=document.createElement('i'),num=document.createElement('small')
+  num.textContent=Math.round(hist[i]*100)+'%'
+  bar.style.height=hist[i]/(Math.max(...hist)||1)*73+'px';bar.className=cls
+  div.append(num,bar,names[i]);$('bars').append(div)
+ }
+}
+function demo(){
+ const sr=44100,buf=ctx.createBuffer(1,sr*10,sr),a=buf.getChannelData(0)
+ // 由低至高、再返回主音的基本音階練習
+ const notes=[0,2,4,5,7,9,11,12,11,9,7,5,4,2,0]
+ notes.forEach((m,i)=>{
+  const hz=261.625565*2**(m/12),s=Math.floor(i*.62*sr)
+  for(let j=0;j<Math.min(sr*1.3,a.length-s);j++){
+   const t=j/sr,q=t*hz*2*Math.PI
+   a[s+j]=a[s+j]+Math.min(1,t*130)*Math.exp(-3.6*t)*(.46*Math.sin(q)+.14*Math.sin(2*q)+.045*Math.sin(3*q))
+  }
+ })
+ return buf
+}
+const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')
+function position(){return offset+(source?(ctx.currentTime-started):0)}
+function draw(){
+ if(!track)return
+ const c=document.querySelector('canvas'),g=c.getContext('2d')
+ const w=c.clientWidth,h=c.clientHeight,dpr=devicePixelRatio||1
+ if(c.width!==Math.round(w*dpr)||c.height!==Math.round(h*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}
+ g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h)
+ const t=Math.min(position(),track.duration),x=t/track.duration*w
+ const count=Math.floor(w/5)
+ for(let i=0;i<count;i++){
+  const a=Math.floor(i*peaks.length/count),b=Math.ceil((i+1)*peaks.length/count)
+  const v=Math.max(...peaks.slice(a,b)),height=Math.max(3,v*h*.88)
+  g.fillStyle=i*5<x?'#ff9260':'#86e4d3'
+  g.fillRect(i*5,(h-height)/2,3,height)
+ }
+ g.fillStyle='#ff9366';g.fillRect(x,0,2,h)
+ $('seek').value=t/track.duration*1000;$('now').textContent=clock(t)
+}
+function tick(){draw();if(source)raf=requestAnimationFrame(tick)}
+function stop(){
+ if(source){offset=position();source.onended=null;source.stop();source.disconnect();source=null}
+ cancelAnimationFrame(raf);$('symbol').setAttribute('d','M7 4v16l13-8z');$('play').setAttribute('aria-label','播放')
+}
+function play(){
+ if(!track)return
+ ctx.resume()
+ if(offset>=track.duration)offset=0
+ const s=ctx.createBufferSource();source=s;s.buffer=track;s.connect(gain)
+ s.onended=()=>{if(source===s){stop();offset=0;if(loop)play();else draw()}}
+ started=ctx.currentTime;s.start(0,offset)
+ $('symbol').setAttribute('d','M6 4h4v16H6zM14 4h4v16h-4z');$('play').setAttribute('aria-label','暫停');tick()
+}
+$('play').onclick=()=>source?stop():play()
+$('seek').oninput=e=>{
+ if(!track)return
+ const running=!!source;stop();offset=e.target.value/1000*track.duration
+ if(running)play();else draw()
+}
+$('rate').onclick=()=>{loop=!loop;$('rate').setAttribute('aria-pressed',String(loop))}
+function volume(){gain.gain.value=muted?0:Number($('volume').value);$('mute').classList.toggle('off',muted);$('mute').setAttribute('aria-label',muted?'取消靜音':'靜音')}
+$('mute').onclick=()=>{muted=!muted;volume()};$('volume').oninput=()=>{muted=false;volume()};volume()
+async function loadFile(file){
+ const id=++job
+ stop();$('status').textContent='正在開啟音檔…'
+ try{
+  if(file&&file.size>100*1024*1024)throw Error('檔案超過 100 MB，請選擇較小的檔案。')
+  const buf=file?await ctx.decodeAudioData(await file.arrayBuffer()):demo()
+  if(id!==job)return
+  if(buf.duration>900)throw Error("檔案超過 15 分鐘，請選擇較短的片段。")
+  const hist=await analyze(buf,id)
+  if(id!==job)return
+  const a=buf.getChannelData(0),b=buf.getChannelData(buf.numberOfChannels-1)
+  peaks=Array.from({length:1200},(_,i)=>{
+   let m=0
+   for(let j=Math.floor(i*a.length/1200);j<(i+1)*a.length/1200;j+=Math.max(1,Math.floor(a.length/600000)))m=Math.max(m,Math.abs(a[j]),Math.abs(b[j]))
+   return m
+  })
+  const peak=Math.max(...peaks)||1;peaks=peaks.map(x=>Math.sqrt(x/peak))
+  stop();track=buf;offset=0
+  $('status').textContent='';$('tag').textContent=file?'本機':'示範'
+  $('name').textContent=file?file.name:'合成音階練習';$('demo').hidden=!file
+  $('total').textContent=clock(buf.duration);$('length').textContent=Math.round(buf.sampleRate/100)/10+' kHz'
+  results(hist);draw()
+ }catch(e){if(id===job)$('status').textContent=(e.message.startsWith('檔案超過')?e.message:'無法解碼，請換一個有效的 MP3 或 WAV。')+' 下方保留上次的結果。'}
+}
+$('file').onchange=e=>{const f=e.target.files[0];if(f)loadFile(f);e.target.value=''}
+$('load').onclick=()=>$('file').click();$('demo').onclick=()=>loadFile()
+$('info').onclick=()=>document.querySelector('dialog').showModal()
+$('close').onclick=()=>document.querySelector('dialog').close()
+window.onresize=draw
+window.ondragover=e=>{e.preventDefault();$('drop').hidden=false}
+window.ondragleave=e=>{if(!e.relatedTarget)$('drop').hidden=true}
+window.ondrop=e=>{e.preventDefault();$('drop').hidden=true;const f=e.dataTransfer.files[0];if(f)loadFile(f)}
+loadFile()
