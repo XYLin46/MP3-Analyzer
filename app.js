@@ -142,9 +142,72 @@ function draw(){
  g.fillStyle='#ff9366';g.fillRect(x,0,2,h)
  $('seek').value=t/track.duration*1000;$('now').textContent=clock(t)
 }
-function tick(){draw();if(source)raf=requestAnimationFrame(tick)}
+// 依播放器的時間讀取附近約 85 毫秒的音訊。只分析檔案，琴鍵試聽不會干擾結果。
+const fftSize=8192,real=new Float64Array(fftSize),imag=new Float64Array(fftSize)
+const windowSize=Math.min(fftSize,Math.round(ctx.sampleRate*.085))
+const hann=Float64Array.from({length:windowSize},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/(windowSize-1)))
+function pitchAt(time){
+ const start=Math.round(time*track.sampleRate-windowSize/2)
+ const left=track.getChannelData(0),right=track.getChannelData(track.numberOfChannels-1)
+ real.fill(0);imag.fill(0)
+ let power=0
+ for(let j=0;j<windowSize;j++){
+  const i=start+j
+  if(i<0||i>=track.length)continue
+  const v=(left[i]+right[i])*.5
+  power+=v*v;real[j]=v*hann[j]
+ }
+ if(power/windowSize<.0000005)return null
+ spectrum(real,imag)
+ const bin=track.sampleRate/fftSize
+ let best=0,freq=0,total=0,second=0,peak=0
+ for(let j=Math.ceil(75/bin);j<=Math.floor(1600/bin);j++){
+  const m=real[j],l=real[j-1],r=real[j+1]
+  total+=m*m
+  if(m<l||m<=r)continue
+  const pos=j+.5*(l-r)/(l+r-2*m)
+  // 以泛音輔助辨識基頻，避免只選到最強的高八度泛音。
+  let score=m
+  for(let k=2;k<=5;k++){
+   const n=Math.round(k*pos)
+   if(n>=fftSize/2-1)break
+   score+=Math.min(m*1.8,Math.max(real[n-1],real[n],real[n+1]))/k
+  }
+  if(pos*bin<145)score*=.74
+  if(score>best){
+   second=best;best=score;freq=pos*bin;peak=m
+  }else second=Math.max(second,score)
+ }
+ if(!freq||peak*peak<total*.045*windowSize/4096||second>best*.96)return null
+ return {midi:Math.round(69+12*Math.log2(freq/440)),freq}
+}
+let litKey=null,lastCheck=-1,pending=null,hits=0
+function displayPitch(note){
+ const midi=note?.midi,key=note?$('keys').children[midi%12]:null
+ if(key!==litKey){
+  litKey?.classList.remove('playing')
+  key?.classList.add('playing')
+  litKey=key
+ }
+ $('pitch').textContent=note?names[midi%12]+(Math.floor(midi/12)-1):'—'
+ $('hz').textContent=note?Math.round(note.freq)+' Hz':source?'音高不明':'播放時顯示'
+}
+function tick(){
+ draw()
+ if(!source)return
+ const t=position()
+ if(t-lastCheck>=.032){
+  lastCheck=t
+  const note=pitchAt(t),id=note?.midi
+  if(id===pending)hits++
+  else {pending=id;hits=1}
+  if(hits>=2)displayPitch(note)
+ }
+ raf=requestAnimationFrame(tick)
+}
 function stop(){
  if(source){offset=position();source.onended=null;source.stop();source.disconnect();source=null}
+ lastCheck=-1;pending=null;hits=0;displayPitch(null)
  cancelAnimationFrame(raf);$('symbol').setAttribute('d','M7 4v16l13-8z');$('play').setAttribute('aria-label','播放')
 }
 function play(){

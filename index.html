@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>音階研究室 — MP3 調性分析</title>
-<link rel="stylesheet" href="style.css">
-<script src="app.js" defer></script>
+<link rel="stylesheet" href="style.css?v=2">
+<script src="app.js?v=2" defer></script>
 </head>
 <body>
 <header><nav><div class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 17v6m7-13v20m8-26v32m8-24v16m7-11v6" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/></svg>音階研究室</div>
@@ -22,7 +22,7 @@
 </section>
 <div class="results">
 <section class="panel key"><h2>推測調性</h2><div id="primary">—</div><div id="alt"></div><div id="hint"></div></section>
-<section class="panel piano"><div class="row"><h2>音階鍵盤</h2><small>點琴鍵試聽</small></div><div id="keys"></div><div id="scale"></div></section>
+<section class="panel piano"><div class="row"><h2>音階鍵盤</h2><div id="live"><span>目前音名</span><strong id="pitch">—</strong><span id="hz">播放時顯示</span></div></div><div id="keys"></div><div id="scale"></div></section>
 </div>
 <section class="panel dist"><div class="row"><h2>音名分布</h2><small>相對音高能量</small></div><div id="bars"></div></section>
 <footer><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>音檔只在這台裝置分析，不會上傳。<span>MP3 / WAV</span></footer>
@@ -30,7 +30,8 @@
 <dialog><h2>怎麼看分析結果？</h2>
 <p>工具會取樣整首音樂，把不同八度的音高合併為 12 個音名，再與 24 種大調及小調的音高分布比較。長音和突出的伴奏會影響結果。</p>
 <p>鍵盤標示第一候選調性的七個音，小調採自然小調。橘色是主音。按琴鍵可試聽單音，與原曲比較。鍵盤以升記號標示黑鍵，音階文字依調性拼寫。</p>
-<p>長條代表各音名的相對能量，並非出現次數。鼓聲、轉調、混音與人聲可能造成誤判。這是全曲估計，無法分離主唱或產生逐音樂譜。</p>
+<p>播放時，藍色亮鍵標示當下最突出的估計音高。C4 和 C5 都會亮起 C 鍵，數字表示八度。以 A4 = 440 Hz 為準，靜音或音高不清楚時顯示「—」。琴鍵可點選試聽。</p>
+<p>長條代表各音名的相對能量，並非出現次數。鼓聲、轉調、混音與人聲可能造成誤判。即時偵測可能跟著伴奏或低音，無法單獨分離主唱。</p>
 <p>支援瀏覽器可解碼的 MP3、WAV 等音檔。每檔最多 100 MB、15 分鐘，長檔案較耗記憶體。示範採用本機合成的音階練習。</p><button id="close">知道了</button></dialog>
 <div id="drop" hidden>放開以分析音檔</div>
 </body></html>
