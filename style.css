@@ -28,3 +28,14 @@ footer{gap:6px;padding:20px 0 35px}footer svg{width:16px}
 #keys button.playing::before{content:"";position:absolute;bottom:32px;left:50%;transform:translateX(-50%);width:9px;height:9px;background:white;border-radius:50%;box-shadow:0 0 8px white}
 @media(max-width:520px){.piano .row{flex-wrap:wrap;gap:4px}.piano h2{font-size:16px}#live{gap:4px;font-size:12px}#pitch{min-width:46px;font-size:21px}#hz{width:62px}#keys button.playing::before{bottom:29px;width:7px;height:7px}}
 
+.monitor{margin-top:18px;padding:18px 26px}
+.monitor p{font-size:14px;color:var(--gray);line-height:1.5}
+.transport,.transport label{display:flex;align-items:center;gap:14px}
+.transport{margin:12px 0;font-size:14px;font-variant-numeric:tabular-nums}
+.transport input{accent-color:#2457dc;min-width:0}
+#toneSeek{flex:1}
+#toneVolume{width:88px}
+#tonePlay{background:#2457dc;color:white;border-radius:50%;width:41px;height:41px}
+#tonePlay svg{fill:currentColor;stroke:none}
+#tuning{color:#2457dc;font-weight:600;font-variant-numeric:tabular-nums}
+@media(max-width:650px){.monitor{padding:15px}.transport{display:grid;grid-template-columns:41px 1fr auto;gap:8px}.transport label{grid-column:2/4;justify-self:end}.monitor p,#tuning{font-size:12px}.monitor h2{font-size:16px}.transport label input{width:95px}}

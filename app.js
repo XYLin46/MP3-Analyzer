@@ -181,7 +181,20 @@ function pitchAt(time){
  if(!freq||peak*peak<total*.045*windowSize/4096||second>best*.96)return null
  return {midi:Math.round(69+12*Math.log2(freq/440)),freq}
 }
-let litKey=null,lastCheck=-1,pending=null,hits=0
+// 兩個播放器取用同一組偵測結果，跳轉時只計算需要的片段。
+const hop=.04
+const framesByTime=new Map()
+function rawNote(i){
+ if(i<0||i*hop>=track.duration)return null
+ if(!framesByTime.has(i))framesByTime.set(i,pitchAt((i+.5)*hop))
+ return framesByTime.get(i)
+}
+function frameNote(i){
+ const n=rawNote(i)
+ if(!n)return null
+ return [rawNote(i-1),rawNote(i+1)].some(v=>v?.midi===n.midi)?n:null
+}
+let litKey=null,lastCheck=-1
 function displayPitch(note){
  const midi=note?.midi,key=note?$('keys').children[midi%12]:null
  if(key!==litKey){
@@ -190,29 +203,25 @@ function displayPitch(note){
   litKey=key
  }
  $('pitch').textContent=note?names[midi%12]+(Math.floor(midi/12)-1):'—'
- $('hz').textContent=note?Math.round(note.freq)+' Hz':source?'音高不明':'播放時顯示'
+ $('hz').textContent=note?Math.round(note.freq)+' Hz':(source||tone)?'音高不明':'播放時顯示'
 }
 function tick(){
  draw()
  if(!source)return
  const t=position()
- if(t-lastCheck>=.032){
-  lastCheck=t
-  const note=pitchAt(t),id=note?.midi
-  if(id===pending)hits++
-  else {pending=id;hits=1}
-  if(hits>=2)displayPitch(note)
- }
+ const frame=Math.floor(t/hop)
+ if(frame!==lastCheck){lastCheck=frame;displayPitch(frameNote(frame))}
  raf=requestAnimationFrame(tick)
 }
 function stop(){
  if(source){offset=position();source.onended=null;source.stop();source.disconnect();source=null}
- lastCheck=-1;pending=null;hits=0;displayPitch(null)
+ lastCheck=-1;if(!tone)displayPitch(null)
  cancelAnimationFrame(raf);$('symbol').setAttribute('d','M7 4v16l13-8z');$('play').setAttribute('aria-label','播放')
 }
 function play(){
  if(!track)return
  ctx.resume()
+ if(tone)pauseTone()
  if(offset>=track.duration)offset=0
  const s=ctx.createBufferSource();source=s;s.buffer=track;s.connect(gain)
  s.onended=()=>{if(source===s){stop();offset=0;if(loop)play();else draw()}}
@@ -230,7 +239,7 @@ function volume(){gain.gain.value=muted?0:Number($('volume').value);$('mute').cl
 $('mute').onclick=()=>{muted=!muted;volume()};$('volume').oninput=()=>{muted=false;volume()};volume()
 async function loadFile(file){
  const id=++job
- stop();$('status').textContent='正在開啟音檔…'
+ pauseTone();stop();$('status').textContent='正在開啟音檔…'
  try{
   if(file&&file.size>100*1024*1024)throw Error('檔案超過 100 MB，請選擇較小的檔案。')
   const buf=file?await ctx.decodeAudioData(await file.arrayBuffer()):demo()
@@ -245,7 +254,7 @@ async function loadFile(file){
    return m
   })
   const peak=Math.max(...peaks)||1;peaks=peaks.map(x=>Math.sqrt(x/peak))
-  stop();track=buf;offset=0
+  pauseTone();stop();track=buf;offset=0;framesByTime.clear();toneOffset=0;updateTone()
   $('status').textContent='';$('tag').textContent=file?'本機':'示範'
   $('name').textContent=file?file.name:'合成音階練習';$('demo').hidden=!file
   $('total').textContent=clock(buf.duration);$('length').textContent=Math.round(buf.sampleRate/100)/10+' kHz'
@@ -260,4 +269,81 @@ window.onresize=draw
 window.ondragover=e=>{e.preventDefault();$('drop').hidden=false}
 window.ondragleave=e=>{if(!e.relatedTarget)$('drop').hidden=true}
 window.ondrop=e=>{e.preventDefault();$('drop').hidden=true;const f=e.dataTransfer.files[0];if(f)loadFile(f)}
+// 第二個播放器只有振盪器，音量、時鐘與音檔來源分開。
+const toneGain=ctx.createGain()
+toneGain.connect(ctx.destination)
+$('toneVolume').oninput=()=>toneGain.gain.setTargetAtTime(.3*Number($('toneVolume').value),ctx.currentTime,.008)
+toneGain.gain.value=.3*Number($('toneVolume').value)
+let tone=null,toneOffset=0,toneTimer
+function tonePosition(){
+ return tone?Math.min(track.duration,Math.max(toneOffset,ctx.currentTime-tone.origin)):toneOffset
+}
+function updateTone(){
+ const pos=tonePosition()
+ $('toneTime').textContent=clock(pos)+' / '+clock(track.duration)
+ $('toneSeek').value=10000*pos/track.duration
+ if(!tone)return
+ const n=frameNote(Math.floor(pos/hop))
+ displayPitch(n)
+ if(n){
+  const cents=Math.round(1200*Math.log2(n.freq/440)-100*(n.midi-69))
+  $('tuning').textContent=$('pitch').textContent+'　'+n.freq.toFixed(1)+' Hz　'+(cents>0?'+':'')+cents+' 音分'
+ }else $('tuning').textContent='—'
+}
+function pauseTone(){
+ if(!tone)return
+ toneOffset=tonePosition()
+ clearInterval(toneTimer)
+ const {osc,env}=tone,now=ctx.currentTime
+ env.gain.cancelScheduledValues(now)
+ env.gain.setTargetAtTime(0,now,.002)
+ osc.stop(now+.012)
+ tone=null
+ $('tonePlay').setAttribute('aria-label','播放偵測音高')
+ $('toneIcon').setAttribute('d','M7 4v16l13-8z')
+ $('tuning').textContent='合成單音'
+ displayPitch(null);updateTone()
+}
+function scheduleTone(){
+ if(!tone)return
+ const now=ctx.currentTime
+ if(now>=tone.origin+track.duration){pauseTone();toneOffset=0;updateTone();return}
+ // 提前排程，用短淡入淡出銜接不同音符，避免爆音。
+ const {osc,env,origin}=tone
+ if(tone.next<now-.04)tone.next=now
+ while(tone.next<now+.24&&tone.next<origin+track.duration){
+  const t=tone.next,i=Math.floor((t-origin)/hop+.00001)
+  const n=frameNote(i)
+  if(n)osc.frequency.setTargetAtTime(n.freq,t,.002)
+  env.gain.setTargetAtTime(n?1:0,t,.003)
+  tone.next=origin+(i+1)*hop
+ }
+
+ updateTone()
+}
+function playTone(){
+ if(!track)return
+ if(source)stop()
+ ctx.resume()
+ if(toneOffset>=track.duration)toneOffset=0
+ const osc=ctx.createOscillator(),env=ctx.createGain()
+ env.gain.value=0;osc.connect(env);env.connect(toneGain)
+ const start=ctx.currentTime+.03
+ tone={osc,env,origin:start-toneOffset,next:start}
+ osc.start(start)
+ env.gain.setTargetAtTime(0,tone.origin+track.duration,.002)
+ osc.stop(tone.origin+track.duration+.012)
+ $('tonePlay').setAttribute('aria-label','暫停偵測音高')
+ $('toneIcon').setAttribute('d','M6 4h4v16H6zM14 4h4v16h-4z')
+ toneTimer=setInterval(scheduleTone,32)
+ scheduleTone()
+}
+$('tonePlay').onclick=()=>tone?pauseTone():playTone()
+$('toneSeek').oninput=e=>{
+ if(!track)return
+ const target=Number(e.target.value)*track.duration/10000
+ const running=!!tone
+ pauseTone();toneOffset=target;updateTone()
+ if(running&&target<track.duration)playTone()
+}
 loadFile()

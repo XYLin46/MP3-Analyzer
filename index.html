@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>音階研究室 — MP3 調性分析</title>
-<link rel="stylesheet" href="style.css?v=2">
-<script src="app.js?v=2" defer></script>
+<link rel="stylesheet" href="style.css?v=3">
+<script src="app.js?v=3" defer></script>
 </head>
 <body>
 <header><nav><div class="logo"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 17v6m7-13v20m8-26v32m8-24v16m7-11v6" stroke="currentColor" stroke-width="4.5" stroke-linecap="round"/></svg>音階研究室</div>
@@ -20,6 +20,16 @@
 <div id="wave"><canvas></canvas><input type="range" id="seek" min="0" max="1000" value="0" aria-label="播放位置"></div>
 <div class="row controls"><button id="play" aria-label="播放"><svg viewBox="0 0 24 24"><path id="symbol" d="M7 4v16l13-8z"/></svg></button><div class="time"><span id="now">00:00</span>　/　<span id="total">00:00</span></div><div class="spacer"></div><button id="rate" title="循環播放" aria-pressed="false">循環</button><button id="mute" aria-label="靜音"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button><input id="volume" type="range" min="0" max="1" value=".65" step=".01" aria-label="音量"></div>
 </section>
+<section class="panel monitor" aria-label="音高試聽">
+<div class="row"><h2>音高試聽</h2><small id="tuning">合成單音</small></div>
+<div class="transport">
+<button id="tonePlay" aria-label="播放偵測音高"><svg viewBox="0 0 24 24"><path id="toneIcon" d="M7 4v16l13-8z"/></svg></button>
+<input id="toneSeek" type="range" min="0" max="10000" value="0" aria-label="試聽位置">
+<span id="toneTime">00:00 / 00:00</span>
+<label>音量 <input id="toneVolume" type="range" min="0" max="1" value=".4" step=".01" aria-label="試聽音量"></label>
+</div>
+<p>只播放偵測到的單音，保留音準偏差。切換播放器會暫停另一個，各自保留進度。</p>
+</section>
 <div class="results">
 <section class="panel key"><h2>推測調性</h2><div id="primary">—</div><div id="alt"></div><div id="hint"></div></section>
 <section class="panel piano"><div class="row"><h2>音階鍵盤</h2><div id="live"><span>目前音名</span><strong id="pitch">—</strong><span id="hz">播放時顯示</span></div></div><div id="keys"></div><div id="scale"></div></section>
@@ -31,6 +41,7 @@
 <p>工具會取樣整首音樂，把不同八度的音高合併為 12 個音名，再與 24 種大調及小調的音高分布比較。長音和突出的伴奏會影響結果。</p>
 <p>鍵盤標示第一候選調性的七個音，小調採自然小調。橘色是主音。按琴鍵可試聽單音，與原曲比較。鍵盤以升記號標示黑鍵，音階文字依調性拼寫。</p>
 <p>播放時，藍色亮鍵標示當下最突出的估計音高。C4 和 C5 都會亮起 C 鍵，數字表示八度。以 A4 = 440 Hz 為準，靜音或音高不清楚時顯示「—」。琴鍵可點選試聽。</p>
+<p>音高試聽使用正弦波重播偵測頻率，沒有伴奏。音分以最接近的十二平均律音符為基準，正值偏高，負值偏低。音高不明確時會留白。</p>
 <p>長條代表各音名的相對能量，並非出現次數。鼓聲、轉調、混音與人聲可能造成誤判。即時偵測可能跟著伴奏或低音，無法單獨分離主唱。</p>
 <p>支援瀏覽器可解碼的 MP3、WAV 等音檔。每檔最多 100 MB、15 分鐘，長檔案較耗記憶體。示範採用本機合成的音階練習。</p><button id="close">知道了</button></dialog>
 <div id="drop" hidden>放開以分析音檔</div>
